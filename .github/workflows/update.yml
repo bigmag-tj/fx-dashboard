@@ -1,0 +1,47 @@
+name: 환율 갱신 및 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # 한국시간 평일 09:10, 12:10, 17:10 (UTC 기준으로 적음)
+    - cron: '10 0,3,8 * * 1-5'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test
+      - run: node update.mjs
+        env:
+          ECOS_KEY: ${{ secrets.ECOS_KEY }}
+      # 저장소에 60일간 활동이 없으면 예약 실행이 꺼지므로, 바뀐 환율을 커밋해 둔다
+      - run: |
+          git add rates.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m '환율 데이터 갱신'
+          git push
+      - run: mkdir _site && cp index.html rates.json _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v5
+        id: deploy
